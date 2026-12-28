@@ -1,0 +1,16 @@
+# Build outputs
+build/
+bin/
+*.o
+*.out
+*.dSYM/
+
+# Rust
+target/
+
+# Python
+__pycache__/
+.venv/
+
+# macOS
+.DS_Store
