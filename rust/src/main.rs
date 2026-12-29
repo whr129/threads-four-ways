@@ -4,7 +4,7 @@ use rayon::prelude::*;
 use std::hint::black_box;
 use std::process::exit;
 use std::sync::atomic::{AtomicU64, Ordering, Ordering::*};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Barrier, Mutex, mpsc};
 use std::thread;
 use std::time::Instant;
 
@@ -329,6 +329,50 @@ fn bench_order(variant: &str) -> Outcome {
     Outcome { ops: ROUNDS, check }
 }
 
+// ---- 8. memory: hold `count` idle workers until stdin closes, so the runner can measure ----
+
+fn wait_for_runner() {
+    println!("ready");
+    std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+}
+
+fn hold(variant: &str, count: usize) {
+    match variant {
+        "thread" => {
+            let (started, finish) = (Barrier::new(count + 1), Barrier::new(count + 1));
+            thread::scope(|s| {
+                for _ in 0..count {
+                    s.spawn(|| {
+                        started.wait();
+                        finish.wait();
+                    });
+                }
+                started.wait();
+                wait_for_runner();
+                finish.wait();
+            });
+        }
+        "tokio" => {
+            let runtime =
+                tokio::runtime::Builder::new_multi_thread().worker_threads(8).build().unwrap();
+            let started = Arc::new(AtomicU64::new(0));
+            for _ in 0..count {
+                let started = started.clone();
+                runtime.spawn(async move {
+                    started.fetch_add(1, Relaxed);
+                    std::future::pending::<()>().await
+                });
+            }
+            while started.load(Relaxed) < count as u64 {
+                thread::yield_now();
+            }
+            wait_for_runner();
+            runtime.shutdown_background();
+        }
+        _ => exit(2),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 5 {
@@ -338,6 +382,9 @@ fn main() {
     let threads: usize = args[3].parse().unwrap();
     let reps: usize = args[4].parse().unwrap();
 
+    if bench == "memory" {
+        return hold(variant, threads);
+    }
     rayon::ThreadPoolBuilder::new().num_threads(threads).build_global().unwrap();
     let runtime = (variant == "tokio").then(|| {
         tokio::runtime::Builder::new_multi_thread().worker_threads(threads).build().unwrap()

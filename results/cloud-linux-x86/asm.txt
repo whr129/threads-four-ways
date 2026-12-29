@@ -1,0 +1,20 @@
+== C++
+_Z11add_relaxedRSt6atomicImE:           # @_Z11add_relaxedRSt6atomicImE
+	lock		incq	(%rdi)
+	retq
+_Z10add_seqcstRSt6atomicImE:            # @_Z10add_seqcstRSt6atomicImE
+	lock		incq	(%rdi)
+	retq
+== Rust
+add_relaxed:
+	lock		incq	(%rdi)
+	retq
+add_seqcst:
+	lock		incq	(%rdi)
+	retq
+== Go
+TEXT main.add(SB) asm/atomics.go
+  atomics.go:6		0x47db60		90			NOPL			
+  type.go:195		0x47db61		b901000000		MOVL $0x1, CX		
+  type.go:195		0x47db66		f0480fc108		LOCK XADDQ CX, 0(AX)	
+  atomics.go:6		0x47db6b		c3			RET			

@@ -14,6 +14,7 @@ Every language runs the same core experiments. Python runs in both its normal bu
 | `startup` | Python only: time to start a pool |
 | `queue` | One producer and one consumer with a buffer of 1, 64 or 1,024 |
 | `sum` | Memory bandwidth with data that fits in cache (`small`) and does not (`large`) |
+| `memory` | Memory of an idle program, and of each idle thread, goroutine, interpreter or process |
 | `order` | C++ and Rust only: results that a stricter memory ordering forbids |
 
 ## Run it
@@ -38,4 +39,6 @@ Set `--threads` to suit your machine, and close other apps first. Each round run
 - Python has no atomic counter. Its `packed` variant updates one list from all threads, and `padded` uses a local variable.
 - Go's atomics are always sequentially consistent. The C++ and Rust counters use relaxed ordering.
 - `atomic-seqcst` is a C++ counter with Go's ordering. On ARM, `go-v8.1` is Go built without its run-time check for newer atomic instructions.
+- `memory.csv` counts a program and its child processes. `memory-each` in the summary is the extra memory per idle worker. macOS and Linux count memory differently, so compare languages on one machine.
+- `peak-collatz` and `peak-tasks` are the most memory a program held during that benchmark. Process pools are left out, because their child processes are not counted.
 - `tasks` and `collatz` start their pools before timing. `startup` measures that cost.

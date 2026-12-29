@@ -20,6 +20,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import memory
+
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 
@@ -129,6 +131,32 @@ def plan(threads, commands):
             yield "openmp", "tasks", "openmp", t
 
 
+# Idle workers to hold for the memory test. Zero gives the cost of the program itself.
+HELD = [
+    ("cpp", "thread", 1000),
+    ("go", "goroutine", 100_000),
+    ("rust", "thread", 1000),
+    ("rust", "tokio", 100_000),
+    *((lang, "thread", 1000) for lang in ("python", "python-ft")),
+    *((lang, "interpreters", 8) for lang in ("python", "python-ft")),
+    *((lang, "processes", 8) for lang in ("python", "python-ft")),
+]
+
+
+def run_once(cmd):
+    """Run a program and return its output lines and peak memory in bytes."""
+    lines, peak = [], 0
+    with tempfile.TemporaryFile("w+") as errors:
+        with subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=errors, text=True) as p:
+            for line in p.stdout:
+                peak = max(peak, memory.peak(p.pid))
+                lines.append(line.strip())
+        if p.returncode:
+            errors.seek(0)
+            sys.exit(f"Failed: {' '.join(cmd)}\n{errors.read()}")
+    return lines, peak
+
+
 answers = {}
 
 
@@ -170,20 +198,28 @@ def main():
     print(json.dumps(env, indent=2), f"\n{len(jobs)} configurations x {args.rounds} rounds", flush=True)
 
     began = time.time()
+    if not only or "memory" in only:
+        with open(out / "memory.csv", "w", newline="") as f:
+            writer = csv.writer(f, lineterminator="\n")
+            writer.writerow(["round", "lang", "variant", "count", "bytes", "processes"])
+            for round_ in range(args.rounds):
+                for lang, variant, most in HELD:
+                    for count in (0, most):
+                        cmd = [*commands[lang], "memory", variant, str(count), "0"]
+                        writer.writerow([round_, lang, variant, count, *memory.measure(cmd, ROOT)])
+        print(f"memory done after {time.time() - began:.0f} s", flush=True)
     with open(out / "raw.csv", "w", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(["round", "lang", "bench", "variant", "threads", "seconds", "ops", "check"])
+        writer.writerow(["round", "lang", "bench", "variant", "threads", "seconds", "ops", "check", "peak_bytes"])
         for round_ in range(args.rounds):
             random.Random(round_).shuffle(jobs)
             for lang, bench, variant, t in jobs:
                 cmd = [*commands[lang], bench, variant, str(t), str(args.reps)]
-                done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=600)
-                if done.returncode:
-                    sys.exit(f"Failed: {' '.join(cmd)}\n{done.stderr}")
-                for line in done.stdout.split():
+                lines, peak = run_once(cmd)
+                for line in lines:
                     seconds, ops, check = line.split(",")
                     verify(lang, bench, variant, int(ops), int(check))
-                    writer.writerow([round_, lang, bench, variant, t, seconds, ops, check])
+                    writer.writerow([round_, lang, bench, variant, t, seconds, ops, check, peak])
             f.flush()
             print(f"round {round_ + 1}/{args.rounds} done after {time.time() - began:.0f} s", flush=True)
 
