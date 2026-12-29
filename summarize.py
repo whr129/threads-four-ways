@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Turn results/<label>/raw.csv into summary.csv: median and spread per configuration.
+
+    python3 summarize.py my-machine
+"""
+
+import csv
+import statistics
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+folder = Path(__file__).resolve().parent / "results" / sys.argv[1]
+groups = defaultdict(list)
+with open(folder / "raw.csv") as f:
+    for row in csv.DictReader(f):
+        key = row["bench"], row["lang"], row["variant"], int(row["threads"])
+        groups[key].append((float(row["seconds"]), int(row["ops"]), int(row["check"])))
+
+rows = []
+for (bench, lang, variant, threads), runs in sorted(groups.items()):
+    if bench == "order":  # forbidden-looking results per million tries
+        value, unit = statistics.mean(c / o * 1e6 for _, o, c in runs), "per million"
+        low, high = min(c / o * 1e6 for _, o, c in runs), max(c / o * 1e6 for _, o, c in runs)
+    else:
+        if bench == "sum":
+            values, unit = [o / s / 1e9 for s, o, _ in runs], "GB/s"
+        elif bench in ("tasks", "startup"):
+            values, unit = [s / o * 1e6 for s, o, _ in runs], "us/task"
+        else:
+            values, unit = [s / o * 1e9 for s, o, _ in runs], "ns/op"
+        if bench == "startup":
+            values, unit = [s * 1e3 for s, _, _ in runs], "ms"
+        quarters = statistics.quantiles(values, n=4) if len(values) > 1 else values * 3
+        value, low, high = statistics.median(values), quarters[0], quarters[2]
+    rows.append([bench, lang, variant, threads, f"{value:.4g}", f"{low:.4g}", f"{high:.4g}", unit, len(runs)])
+
+with open(folder / "summary.csv", "w", newline="") as f:
+    writer = csv.writer(f, lineterminator="\n")
+    writer.writerow(["bench", "lang", "variant", "threads", "value", "low", "high", "unit", "samples"])
+    writer.writerows(rows)
+
+# One line per variant, one column per thread count.
+counts = sorted({r[3] for r in rows})
+print(f"{'':42}" + "".join(f"{t:>10}" for t in counts))
+seen = {}
+for r in rows:
+    seen.setdefault((r[0], r[1], r[2], r[7]), {})[r[3]] = r[4]
+for (bench, lang, variant, unit), by in seen.items():
+    print(f"{bench + ' ' + lang + ' ' + variant + ' (' + unit + ')':42}" + "".join(f"{by.get(t, ''):>10}" for t in counts))
