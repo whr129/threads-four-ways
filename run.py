@@ -24,8 +24,10 @@ ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 
 
-def output(*cmd, cwd=ROOT):
-    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+def output(*cmd, cwd=ROOT, env=None):
+    env = os.environ | (env or {})
+    done = subprocess.run(cmd, cwd=cwd, env=env, check=True, capture_output=True, text=True)
+    return done.stdout.strip()
 
 
 def has_openmp(compiler):
@@ -41,6 +43,9 @@ def build():
     flags = ["-std=c++20", "-O3", "-pthread", "cpp/bench.cpp", "-o"]
     output("clang++", *flags, "build/bench-cpp")
     output("go", "build", "-o", "../build/bench-go", ".", cwd=ROOT / "go")
+    if platform.machine() == "arm64":  # without the run-time check for newer atomics
+        cmd = ["go", "build", "-o", "../build/bench-go-v8.1", "."]
+        output(*cmd, cwd=ROOT / "go", env={"GOARM64": "v8.1"})
     output("cargo", "build", "--release", "--locked", cwd=ROOT / "rust")
     commands = {
         "cpp": ["build/bench-cpp"],
@@ -49,6 +54,8 @@ def build():
         "python": [output("uv", "python", "find", "3.15"), "python/bench.py"],
         "python-ft": [output("uv", "python", "find", "3.15t"), "python/bench.py"],
     }
+    if platform.machine() == "arm64":
+        commands["go-v8.1"] = ["build/bench-go-v8.1"]
     env = {
         "system": f"{platform.system()} {platform.release()} {platform.machine()}",
         "cores": os.cpu_count(),
@@ -69,7 +76,7 @@ def build():
     return commands, env
 
 
-def plan(threads, has_omp):
+def plan(threads, commands):
     """Yield (language, benchmark, variant, threads)."""
     top = max(threads)
     collatz = {
@@ -91,6 +98,8 @@ def plan(threads, has_omp):
                 yield lang, "collatz", v, t
             for v in ("mutex", "packed", "padded") + (() if "python" in lang else ("atomic",)):
                 yield lang, "counter", v, t
+            if lang == "cpp":
+                yield lang, "counter", "atomic-seqcst", t
             for v in ("small", "large"):
                 yield lang, "sum", v, t
         for t in {min(4, top), min(8, top)}:
@@ -101,10 +110,19 @@ def plan(threads, has_omp):
                     yield lang, "startup", v, t
         for v in ("1", "64", "1024"):
             yield lang, "queue", v, 2
+    for t in {2, min(4, top), min(8, top)}:
+        for lang in ("cpp", "go", "rust"):
+            yield lang, "handoff", "mutex", t
+        for v in ("8", "16", "32", "64", "128", "256"):
+            yield "cpp", "spacing", v, t
     for lang in ("cpp", "rust"):
         for v in ("mp-relaxed", "mp-acqrel", "sb-acqrel", "sb-seqcst"):
             yield lang, "order", v, 2
-    if has_omp:
+    if "go-v8.1" in commands:
+        for t in threads:
+            for v in ("atomic", "padded"):
+                yield "go-v8.1", "counter", v, t
+    if "openmp" in commands:
         for t in threads:
             yield "openmp", "collatz", "openmp", t
         for t in {min(4, top), min(8, top)}:
@@ -115,7 +133,7 @@ answers = {}
 
 
 def verify(lang, bench, variant, ops, check):
-    if bench in ("counter", "tasks", "startup"):
+    if bench in ("counter", "spacing", "tasks", "startup"):
         ok = ops == check
     elif bench == "queue":
         ok = check == ops * (ops - 1) // 2
@@ -145,7 +163,7 @@ def main():
     commands, env = build()
     env |= {"threads": threads, "rounds": args.rounds, "reps": args.reps}
     only = set(args.only.split(",")) if args.only else None
-    jobs = [j for j in plan(threads, "openmp" in commands) if not only or j[1] in only]
+    jobs = [j for j in plan(threads, commands) if not only or j[1] in only]
     out = ROOT / "results" / args.label
     out.mkdir(parents=True, exist_ok=True)
     (out / "env.json").write_text(json.dumps(env, indent=2) + "\n")

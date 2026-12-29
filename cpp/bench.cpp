@@ -185,6 +185,12 @@ Result bench_counter(const std::string& variant, int threads) {
             for (u64 k = 0; k < each; k++) shared.fetch_add(1, std::memory_order_relaxed);
         });
         total = shared;
+    } else if (variant == "atomic-seqcst") {  // the ordering Go always uses
+        std::atomic<u64> shared{0};
+        on_threads(threads, [&](int) {
+            for (u64 k = 0; k < each; k++) shared.fetch_add(1, std::memory_order_seq_cst);
+        });
+        total = shared;
     } else if (variant == "packed") {
         total = count_slots<Packed>(threads, each);
     } else if (variant == "padded") {
@@ -193,6 +199,39 @@ Result bench_counter(const std::string& variant, int threads) {
         std::exit(2);
     }
     return {each * threads, total};
+}
+
+// Counters placed a chosen number of bytes apart, to find the cache line size.
+Result bench_spacing(const std::string& variant, int threads) {
+    const size_t bytes = std::stoul(variant);
+    const u64 each = 12'000'000 / threads;
+    std::vector<u64> memory(bytes / 8 * threads + 64);
+    u64* first = memory.data();
+    while (reinterpret_cast<uintptr_t>(first) % 256 != 0) first++;
+    on_threads(threads, [&](int i) {
+        std::atomic_ref<u64> counter(first[i * bytes / 8]);
+        for (u64 k = 0; k < each; k++) counter.fetch_add(1, std::memory_order_relaxed);
+    });
+    u64 sum = 0;
+    for (int i = 0; i < threads; i++) sum += first[i * bytes / 8];
+    return {each * threads, sum};
+}
+
+// Counts how often the lock passes to a different thread. The check is that count.
+Result bench_handoff(const std::string& variant, int threads) {
+    if (variant != "mutex") std::exit(2);
+    const u64 each = 1'200'000 / threads;
+    std::mutex mutex;
+    int last = -1;
+    u64 handoffs = 0;
+    on_threads(threads, [&](int i) {
+        for (u64 k = 0; k < each; k++) {
+            std::lock_guard lock(mutex);
+            if (last != i) handoffs++;
+            last = i;
+        }
+    });
+    return {each * threads, handoffs};
 }
 
 // ---- 4. tasks: cost of handing over a tiny task ----
@@ -374,6 +413,8 @@ int main(int argc, char** argv) {
         const auto start = Clock::now();
         if (bench == "collatz") r = bench_collatz(variant, threads, pool.get());
         else if (bench == "counter") r = bench_counter(variant, threads);
+        else if (bench == "spacing") r = bench_spacing(variant, threads);
+        else if (bench == "handoff") r = bench_handoff(variant, threads);
         else if (bench == "tasks") r = bench_tasks(variant, threads, pool.get());
         else if (bench == "queue") r = bench_queue(variant);
         else if (bench == "sum") r = bench_sum(variant, threads, data);

@@ -161,6 +161,27 @@ func benchCounter(variant string, threads int) result {
 	return result{each * uint64(threads), total}
 }
 
+// Counts how often the lock passes to a different goroutine. The check is that count.
+func benchHandoff(variant string, threads int) result {
+	if variant != "mutex" {
+		os.Exit(2)
+	}
+	each := uint64(1_200_000 / threads)
+	var mu sync.Mutex
+	last, handoffs := -1, uint64(0)
+	onGoroutines(threads, func(i int) {
+		for range each {
+			mu.Lock()
+			if last != i {
+				handoffs++
+			}
+			last = i
+			mu.Unlock()
+		}
+	})
+	return result{each * uint64(threads), handoffs}
+}
+
 // ---- 4. tasks: cost of handing over a tiny task ----
 
 func benchTasks(variant string, tasks chan func()) result {
@@ -293,6 +314,8 @@ func main() {
 			r = benchCollatz(variant, threads)
 		case "counter":
 			r = benchCounter(variant, threads)
+		case "handoff":
+			r = benchHandoff(variant, threads)
 		case "tasks":
 			r = benchTasks(variant, tasks)
 		case "queue":
