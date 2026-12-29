@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <functional>
 #include <future>
+#include <latch>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -396,8 +397,30 @@ Result bench_order(const std::string& variant) {
     std::exit(2);
 }
 
+// ---- 8. memory: hold COUNT idle threads until stdin closes, so the runner can measure ----
+
+void hold_threads(int count) {
+    std::latch started(count), finish(1);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < count; i++)
+        threads.emplace_back([&] {
+            started.count_down();
+            finish.wait();
+        });
+    started.wait();
+    std::puts("ready");
+    std::fflush(stdout);
+    while (std::getchar() != EOF) {}
+    finish.count_down();
+    for (auto& t : threads) t.join();
+}
+
 int main(int argc, char** argv) {
     if (argc != 5) return 2;
+    if (std::string(argv[1]) == "memory") {
+        hold_threads(std::atoi(argv[3]));
+        return 0;
+    }
     const std::string bench = argv[1], variant = argv[2];
     const int threads = std::atoi(argv[3]), reps = std::atoi(argv[4]);
 
@@ -421,8 +444,10 @@ int main(int argc, char** argv) {
         else if (bench == "order") r = bench_order(variant);
         else return 2;
         const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
-        if (rep > 0)
+        if (rep > 0) {
             std::printf("%.9f,%llu,%llu\n", seconds, (unsigned long long)r.ops,
                         (unsigned long long)r.check);
+            std::fflush(stdout);  // the runner reads peak memory after each line
+        }
     }
 }

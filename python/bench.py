@@ -196,9 +196,44 @@ def bench_sum(variant, threads, _):
     return passes * threads * SMALL * 8, total // (passes * threads)
 
 
+# ---- 8. memory: hold COUNT idle workers until stdin closes, so the runner can measure ----
+
+
+def pause(_):
+    time.sleep(1)
+
+
+def hold(variant, count):
+    if variant == "thread":
+        started, finish = threading.Barrier(count + 1), threading.Event()
+
+        def idle():
+            started.wait()
+            finish.wait()
+
+        for _ in range(count):
+            threading.Thread(target=idle).start()
+        started.wait()
+        print("ready", flush=True)
+        sys.stdin.read()
+        finish.set()
+        return
+    pool = POOLS[variant](count) if count else None
+    if pool:
+        list(pool.map(pause, range(count)))  # long enough to start every worker
+        workers = pool._processes if variant == "processes" else pool._threads
+        assert len(workers) == count
+    print("ready", flush=True)
+    sys.stdin.read()
+    if pool:
+        pool.shutdown()
+
+
 def main():
     global data
     bench, variant, threads, reps = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    if bench == "memory":
+        return hold(variant, threads)
     run = globals()[f"bench_{bench}"]
     if bench == "sum":
         size = LARGE if variant == "large" else SMALL

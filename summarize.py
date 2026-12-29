@@ -11,11 +11,15 @@ from collections import defaultdict
 from pathlib import Path
 
 folder = Path(__file__).resolve().parent / "results" / sys.argv[1]
-groups = defaultdict(list)
+groups, peaks = defaultdict(list), defaultdict(list)
 with open(folder / "raw.csv") as f:
     for row in csv.DictReader(f):
         key = row["bench"], row["lang"], row["variant"], int(row["threads"])
         groups[key].append((float(row["seconds"]), int(row["ops"]), int(row["check"])))
+        # A process pool's children are not counted, so its peak would mislead.
+        single_process = row["bench"] in ("collatz", "tasks") and row["variant"] != "processes"
+        if single_process and row.get("peak_bytes"):
+            peaks["peak-" + row["bench"], *key[1:]].append(int(row["peak_bytes"]) / 1e6)
 
 rows = []
 for (bench, lang, variant, threads), runs in sorted(groups.items()):
@@ -36,6 +40,30 @@ for (bench, lang, variant, threads), runs in sorted(groups.items()):
         quarters = statistics.quantiles(values, n=4) if len(values) > 1 else values * 3
         value, low, high = statistics.median(values), quarters[0], quarters[2]
     rows.append([bench, lang, variant, threads, f"{value:.4g}", f"{low:.4g}", f"{high:.4g}", unit, len(runs)])
+
+
+def add(key, values, unit):
+    quarters = statistics.quantiles(values, n=4) if len(values) > 1 else values * 3
+    figures = [f"{v:.4g}" for v in (statistics.median(values), quarters[0], quarters[2])]
+    rows.append([*key, *figures, unit, len(values)])
+
+
+for key, values in sorted(peaks.items()):
+    add(key, values, "MB")
+
+# Memory: the program with no workers, then the extra cost of each idle worker.
+held = defaultdict(list)
+if (folder / "memory.csv").exists():
+    with open(folder / "memory.csv") as f:
+        for row in csv.DictReader(f):
+            held[row["lang"], row["variant"], int(row["count"])].append(int(row["bytes"]))
+for (lang, variant, count), sizes in sorted(held.items()):
+    if count == 0:
+        add(("memory-program", lang, variant, 0), [b / 1e6 for b in sizes], "MB")
+    else:
+        empty = statistics.median(held[lang, variant, 0])
+        each = [(b - empty) / count / 1e3 for b in sizes]
+        add(("memory-each", lang, variant, count), each, "KB")
 
 with open(folder / "summary.csv", "w", newline="") as f:
     writer = csv.writer(f, lineterminator="\n")

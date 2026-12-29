@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strconv"
@@ -278,6 +279,24 @@ func benchSum(variant string, threads int, data []uint64) result {
 	return result{}
 }
 
+// ---- 8. memory: hold count idle goroutines until stdin closes, so the runner can measure ----
+
+func holdGoroutines(count int) {
+	var started sync.WaitGroup
+	finish := make(chan struct{})
+	started.Add(count)
+	for range count {
+		go func() {
+			started.Done()
+			<-finish
+		}()
+	}
+	started.Wait()
+	fmt.Println("ready")
+	io.Copy(io.Discard, os.Stdin)
+	close(finish)
+}
+
 func main() {
 	if len(os.Args) != 5 {
 		os.Exit(2)
@@ -285,6 +304,10 @@ func main() {
 	bench, variant := os.Args[1], os.Args[2]
 	threads, _ := strconv.Atoi(os.Args[3])
 	reps, _ := strconv.Atoi(os.Args[4])
+	if bench == "memory" {
+		holdGoroutines(threads)
+		return
+	}
 	// GOMAXPROCS caps the threads running Go code. The queue needs two sides.
 	runtime.GOMAXPROCS(threads)
 
