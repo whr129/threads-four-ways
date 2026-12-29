@@ -25,6 +25,8 @@ for (bench, lang, variant, threads), runs in sorted(groups.items()):
     else:
         if bench == "sum":
             values, unit = [o / s / 1e9 for s, o, _ in runs], "GB/s"
+        elif bench == "handoff":
+            values, unit = [c / o * 100 for _, o, c in runs], "% handoffs"
         elif bench in ("tasks", "startup"):
             values, unit = [s / o * 1e6 for s, o, _ in runs], "us/task"
         else:
@@ -44,6 +46,7 @@ with open(folder / "summary.csv", "w", newline="") as f:
 counts = sorted({r[3] for r in rows})
 print(f"{'':42}" + "".join(f"{t:>10}" for t in counts))
 seen = {}
+rows.sort(key=lambda r: (r[0], r[1], int(r[2]) if r[2].isdigit() else 0, r[2], r[3]))
 for r in rows:
     seen.setdefault((r[0], r[1], r[2], r[7]), {})[r[3]] = r[4]
 for (bench, lang, variant, unit), by in seen.items():

@@ -2,12 +2,14 @@
 
 Multithreading benchmarks in C++, Go, Rust and Python.
 
-Every language runs the same seven experiments. Python runs in both its normal build (with the global interpreter lock) and its free-threaded build.
+Every language runs the same core experiments. Python runs in both its normal build (with the global interpreter lock) and its free-threaded build.
 
 | Benchmark | What it measures |
 | --- | --- |
 | `collatz` | CPU-heavy work, once per threading method |
 | `counter` | Contention (`mutex`, `atomic`) and false sharing (`packed`, `padded`) |
+| `spacing` | C++ only: counters placed 8 to 256 bytes apart, to show the cache line size |
+| `handoff` | How often a contended lock passes to a different thread |
 | `tasks` | Cost of handing over a tiny task |
 | `startup` | Python only: time to start a pool |
 | `queue` | One producer and one consumer with a buffer of 1, 64 or 1,024 |
@@ -22,7 +24,8 @@ You need `clang++`, Go, Rust and [`uv`](https://docs.astral.sh/uv/). OpenMP runs
 uv python install 3.15 3.15t
 python3 run.py --label my-machine --threads 1,2,4,8
 python3 summarize.py my-machine
-sh races/check.sh
+sh races/check.sh   # how each language treats a data race
+sh asm/show.sh      # machine code for one atomic increment
 ```
 
 Set `--threads` to suit your machine, and close other apps first. Each round runs all configurations in a new shuffled order, and each program does one untimed warm-up.
@@ -34,4 +37,5 @@ Set `--threads` to suit your machine, and close other apps first. Each round run
 - Python uses smaller inputs, so compare time per operation and not total time.
 - Python has no atomic counter. Its `packed` variant updates one list from all threads, and `padded` uses a local variable.
 - Go's atomics are always sequentially consistent. The C++ and Rust counters use relaxed ordering.
+- `atomic-seqcst` is a C++ counter with Go's ordering. On ARM, `go-v8.1` is Go built without its run-time check for newer atomic instructions.
 - `tasks` and `collatz` start their pools before timing. `startup` measures that cost.

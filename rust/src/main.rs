@@ -161,6 +161,25 @@ fn bench_counter(variant: &str, threads: usize) -> Outcome {
     Outcome { ops: each * threads as u64, check }
 }
 
+// Counts how often the lock passes to a different thread. The check is that count.
+fn bench_handoff(variant: &str, threads: usize) -> Outcome {
+    if variant != "mutex" {
+        exit(2);
+    }
+    let each = 1_200_000 / threads as u64;
+    let shared = Mutex::new((usize::MAX, 0u64)); // last thread, handoffs
+    on_threads(threads, |i| {
+        for _ in 0..each {
+            let mut state = shared.lock().unwrap();
+            if state.0 != i {
+                state.1 += 1;
+            }
+            state.0 = i;
+        }
+    });
+    Outcome { ops: each * threads as u64, check: shared.into_inner().unwrap().1 }
+}
+
 // ---- 4. tasks: cost of handing over a tiny task ----
 
 fn bench_tasks(variant: &str, runtime: Option<&tokio::runtime::Runtime>) -> Outcome {
@@ -249,7 +268,9 @@ fn litmus(message_passing: bool, store: Ordering, load: Ordering, rounds: u64) -
     let seen = [Padded::default(), Padded::default()];
     let meet = |me: usize, ticket: u64| {
         gate[me].0.store(ticket, Release);
-        while gate[1 - me].0.load(Acquire) < ticket {}
+        while gate[1 - me].0.load(Acquire) < ticket {
+            std::hint::spin_loop();
+        }
     };
     on_threads(2, |me| {
         let mut rng = 88172645463325252u64 + me as u64;
@@ -332,6 +353,7 @@ fn main() {
         let r = match bench {
             "collatz" => bench_collatz(variant, threads),
             "counter" => bench_counter(variant, threads),
+            "handoff" => bench_handoff(variant, threads),
             "tasks" => bench_tasks(variant, runtime.as_ref()),
             "queue" => bench_queue(variant),
             "sum" => bench_sum(variant, threads, &data),
