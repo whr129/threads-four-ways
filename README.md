@@ -17,6 +17,25 @@ Every language runs the same core experiments. Python runs in both its normal bu
 | `memory` | Memory of an idle program, and of each idle thread, goroutine, interpreter or process |
 | `order` | C++ and Rust only: results that a stricter memory ordering forbids |
 
+## Main results
+
+On an Apple M2 Pro (8 fast and 4 slow cores), for CPU-heavy work:
+
+| Language and method | Nanoseconds per step, 1 thread | 12 threads | Speedup |
+| --- | --- | --- | --- |
+| C++, threads | 1.00 | 0.13 | 7.9x |
+| Rust, threads | 1.00 | 0.13 | 7.7x |
+| Go, goroutines | 1.19 | 0.15 | 7.8x |
+| Python free-threaded, threads | 44.7 | 9.4 | 4.7x |
+| Python normal, interpreters | 44.6 | 6.7 | 6.7x |
+| Python normal, threads | 43.1 | 43.5 | none |
+
+- **Tiny tasks:** a goroutine costs about 0.34 µs, against about 15 µs for a new C++ or Rust thread.
+- **Shared counters:** more threads make them slower. Counters on separate cache lines were about 48 times faster than counters side by side (C++, 8 threads).
+- **Memory per idle worker, on Linux:** 0.3 KB for a Tokio task, 2.7 KB for a goroutine, 9 to 10 KB for a C++ or Rust thread, and 7 to 12 MB for a Python interpreter or process.
+
+These Mac numbers are approximate, because a game was running during most of that run. Treat close results, and anything at 8 or more threads, with care. The Linux machine has 4 shared virtual cores, so its timings are rough too.
+
 ## Run it
 
 You need `clang++`, Go, Rust and [`uv`](https://docs.astral.sh/uv/). OpenMP runs only if a compiler supports it.
