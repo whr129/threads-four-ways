@@ -1,22 +1,22 @@
 == C++, normal build (-O0, so the loop is not collapsed)
-expected 200000, got 123773
+expected 200000, got 108569
 == C++, ThreadSanitizer
 SUMMARY: ThreadSanitizer: data race racy.cpp:7 in main::$_0::operator()() const
-WARNING: ThreadSanitizer: data race (pid=41186)
-expected 200000, got 107978
+WARNING: ThreadSanitizer: data race (pid=11957)
+expected 200000, got 102956
 == Go, normal build
-expected 200000, got 117922
+expected 200000, got 114597
 == Go, race detector
 Found 2 data race(s)
 WARNING: DATA RACE
-expected 200000, got 197307
+expected 200000, got 189791
 == Rust
 error[E0499]: cannot borrow `counter` as mutable more than once at a time
 error: aborting due to 1 previous error
 == Python 3.15
 GIL on: expected 200000, got 200000
 == Python 3.15t
-GIL off: expected 200000, got 104054
+GIL off: expected 200000, got 103485
 == Hardware (sysctl)
 hw.perflevel0.logicalcpu: 8
 hw.perflevel1.logicalcpu: 4

@@ -1,0 +1,46 @@
+== C++
+__Z11add_relaxedRNSt3__16atomicIyEE:    ; @_Z11add_relaxedRNSt3__16atomicIyEE
+	mov	w8, #1                          ; =0x1
+	ldadd	x8, x8, [x0]
+	ret
+__Z10add_seqcstRNSt3__16atomicIyEE:     ; @_Z10add_seqcstRNSt3__16atomicIyEE
+	mov	w8, #1                          ; =0x1
+	ldaddal	x8, x8, [x0]
+	ret
+== Rust
+_add_relaxed:
+	mov	w8, #1
+	ldadd	x8, x8, [x0]
+	ret
+_add_seqcst:
+	mov	w8, #1
+	ldaddal	x8, x8, [x0]
+	ret
+== Go
+TEXT main.add(SB) asm/atomics.go
+  atomics.go:6		0x100074560		d503201f		NOOP			
+  type.go:195		0x100074564		3980001b		MOVB (R0), R27		
+  type.go:195		0x100074568		b000067b		ADRP 839680(PC), R27	
+  type.go:195		0x10007456c		3957a761		MOVBU 1513(R27), R1	
+  type.go:195		0x100074570		360000a1		TBZ $0, R1, 5(PC)	
+  type.go:195		0x100074574		b24003e1		ORR $1, ZR, R1		
+  type.go:195		0x100074578		f8e10002		?			
+  type.go:195		0x10007457c		8b010042		ADD R1, R2, R2		
+  type.go:195		0x100074580		14000006		JMP 6(PC)		
+  type.go:195		0x100074584		b24003e1		ORR $1, ZR, R1		
+  type.go:195		0x100074588		c85ffc02		LDAXR (R0), R2		
+  type.go:195		0x10007458c		8b010042		ADD R1, R2, R2		
+  type.go:195		0x100074590		c81bfc02		STLXR R2, (R0), R27	
+  type.go:195		0x100074594		b5ffffbb		CBNZ R27, -3(PC)	
+  atomics.go:6		0x100074598		d65f03c0		RET			
+  atomics.go:6		0x10007459c		00000000		?			
+== Go, built for ARMv8.1 or later
+TEXT main.add(SB) asm/atomics.go
+  atomics.go:6		0x100070c10		d503201f		NOOP			
+  type.go:195		0x100070c14		b24003e1		ORR $1, ZR, R1		
+  type.go:195		0x100070c18		f8e10002		?			
+  type.go:195		0x100070c1c		8b010042		ADD R1, R2, R2		
+  atomics.go:6		0x100070c20		d65f03c0		RET			
+  atomics.go:6		0x100070c24		00000000		?			
+  atomics.go:6		0x100070c28		00000000		?			
+  atomics.go:6		0x100070c2c		00000000		?			
