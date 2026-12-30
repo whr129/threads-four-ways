@@ -23,18 +23,19 @@ On an Apple M2 Pro (8 fast and 4 slow cores), for CPU-heavy work:
 
 | Language and method | Nanoseconds per step, 1 thread | 12 threads | Speedup |
 | --- | --- | --- | --- |
-| C++, threads | 1.00 | 0.13 | 7.9x |
-| Rust, threads | 1.00 | 0.13 | 7.7x |
-| Go, goroutines | 1.19 | 0.15 | 7.8x |
-| Python free-threaded, threads | 44.7 | 9.4 | 4.7x |
-| Python normal, interpreters | 44.6 | 6.7 | 6.7x |
-| Python normal, threads | 43.1 | 43.5 | none |
+| C++, threads | 0.95 | 0.095 | 10.0x |
+| Rust, threads | 0.95 | 0.095 | 9.9x |
+| Go, goroutines | 1.13 | 0.112 | 10.0x |
+| Python normal, interpreters | 42.7 | 4.7 | 9.1x |
+| Python free-threaded, threads | 43.8 | 7.7 | 5.7x |
+| Python normal, threads | 41.5 | 42.2 | none |
 
-- **Tiny tasks:** a goroutine costs about 0.34 µs, against about 15 µs for a new C++ or Rust thread.
-- **Shared counters:** more threads make them slower. Counters on separate cache lines were about 48 times faster than counters side by side (C++, 8 threads).
-- **Memory per idle worker, on Linux:** 0.3 KB for a Tokio task, 2.7 KB for a goroutine, 9 to 10 KB for a C++ or Rust thread, and 7 to 12 MB for a Python interpreter or process.
+- **Tiny tasks:** a goroutine costs about 0.24 µs, against 7 to 10 µs for a new C++ or Rust thread.
+- **Shared counters:** more threads make them slower. Counters on separate cache lines were about 73 times faster than counters side by side (C++, 8 threads).
+- **Locks:** with 8 threads, Go's lock cost 145 ns and the C++ and Rust locks cost 14 ns. Go's lock changed hands on 63% of uses, and the others on 1% or less.
+- **Memory per idle worker:** 0.14 KB for a Tokio task, 2.8 KB for a goroutine, 17 to 18 KB for a C++ or Rust thread, and 14 MB for a normal Python interpreter.
 
-These Mac numbers are approximate, because a game was running during most of that run. Treat close results, and anything at 8 or more threads, with care. The Linux machine has 4 shared virtual cores, so its timings are rough too.
+CPU-heavy results repeat closely. Contended counters vary more between samples, so check the percentiles in `summary.csv` before comparing close results. The Linux machine has 4 shared virtual cores, so its timings are rough.
 
 ## Run it
 
